@@ -3,8 +3,9 @@ import requests
 from datetime import datetime
 
 # --- НАСТРОЙКИ ---
-TOKEN = "8614512641:AAGo-S1Bl7MEJUnlf-Tk_CzV-C6LWmAiz2I"
-CHAT_ID = "868180330"
+import os
+TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+CHAT_ID = "861810330"
 
 def send_telegram(message):
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
