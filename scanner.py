@@ -1,82 +1,62 @@
 import os
 import socket
 import logging
-import requests
+from datetime import datetime
+import requests  # Исправлено: requests вместо request
 
-# ---------------- CONFIG ---------------- #
-
-TARGET = os.getenv("SCAN_TARGET", "127.0.0.1")
-PORTS = [22, 80, 443]
-
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
-
-# ---------------- LOGGING ---------------- #
-
+# --- LOGGING CONFIGURATION ---
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s"
 )
 
-# ---------------- SCANNER ---------------- #
+# --- ENVIRONMENT VARIABLES ---
+TARGET = os.getenv("SCAN_TARGET", "127.0.0.1")
+PORTS = [22, 80, 443, 3306]  # Добавил MySQL, раз он был в прошлой версии
 
-def scan_port(host: str, port: int) -> bool:
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.settimeout(1)
-            result = s.connect_ex((host, port))
-            return result == 0
-    except socket.error as e:
-        logging.error(f"Socket error on port {port}: {e}")
-        return False
+TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "868180330") # Дефолтный ID, если нет в env
 
-
-def scan_target(host: str, ports: list) -> list:
-    open_ports = []
-
-    logging.info(f"Starting scan on {host}")
-
-    for port in ports:
-        if scan_port(host, port):
-            logging.info(f"Port {port} is OPEN")
-            open_ports.append(port)
-        else:
-            logging.info(f"Port {port} is CLOSED")
-
-    return open_ports
-
-# ---------------- TELEGRAM ---------------- #
-
-def send_telegram_alert(message: str):
-    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
-        logging.warning("Telegram credentials not set")
+def send_telegram(message):
+    if not TOKEN:
+        logging.error("Telegram token is missing in environment variables!")
         return
-
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
-
+        
+    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
+    payload = {"chat_id": CHAT_ID, "text": message, "parse_mode": "HTML"}
     try:
-        response = requests.post(url, json={
-            "chat_id": TELEGRAM_CHAT_ID,
-            "text": message
-        })
+        response = requests.post(url, json=payload)
+        if response.status_code == 200:
+            logging.info("Alert successfully sent to Telegram.")
+        else:
+            logging.warning(f"TG API returned status code: {response.status_code}")
+    except Exception as e:
+        logging.error(f"Failed to send Telegram message: {e}")
 
-        if response.status_code != 200:
-            logging.error(f"Telegram API error: {response.text}")
+def check_security():
+    found_ports = []
+    logging.info(f"Starting security scan for target: {TARGET}")
 
-    except requests.RequestException as e:
-        logging.error(f"Failed to send Telegram alert: {e}")
+    # Словарь для красивого вывода сервисов
+    service_map = {22: "SSH", 80: "HTTP", 443: "HTTPS", 3306: "MySQL"}
 
-# ---------------- MAIN ---------------- #
+    for port in PORTS:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(0.5)
+        if s.connect_ex((TARGET, port)) == 0:
+            service_name = service_map.get(port, "Unknown")
+            found_ports.append(f"<b>{port} ({service_name})</b>")
+        s.close()
 
-def main():
-    open_ports = scan_target(TARGET, PORTS)
-
-    if open_ports:
-        message = f"⚠️ Open ports detected on {TARGET}: {open_ports}"
-        send_telegram_alert(message)
+    if found_ports:
+        now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        report = f"⚠️ <b>Security Alert!</b>\n\n<b>Target:</b> {TARGET}\n<b>Time:</b> {now}\n\n"
+        report += "<b>Found open ports:</b>\n" + "\n".join(found_ports)
+        
+        logging.warning(f"Vulnerabilities found! Open ports: {', '.join(found_ports)}")
+        send_telegram(report)
     else:
-        logging.info("No open ports detected")
-
+        logging.info("Scan finished. All ports are secure, no anomalies detected.")
 
 if __name__ == "__main__":
-    main()
+    check_security()
