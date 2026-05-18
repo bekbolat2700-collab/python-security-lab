@@ -1,48 +1,82 @@
-import socket
-import requests
-from datetime import datetime
-
-# --- НАСТРОЙКИ ---
 import os
-TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-CHAT_ID = "861810330"
+import socket
+import logging
+import requests
 
-def send_telegram(message):
-    url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
-    payload = {"chat_id": CHAT_ID, "text": message, "parse_mode": "HTML"}
+# ---------------- CONFIG ---------------- #
+
+TARGET = os.getenv("SCAN_TARGET", "127.0.0.1")
+PORTS = [22, 80, 443]
+
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
+
+# ---------------- LOGGING ---------------- #
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s"
+)
+
+# ---------------- SCANNER ---------------- #
+
+def scan_port(host: str, port: int) -> bool:
     try:
-        requests.post(url, json=payload)
-    except Exception as e:
-        print(f"Ошибка отправки в TG: {e}")
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(1)
+            result = s.connect_ex((host, port))
+            return result == 0
+    except socket.error as e:
+        logging.error(f"Socket error on port {port}: {e}")
+        return False
 
-def check_security():
-    target = "127.0.0.1"
-    critical_ports = {22: "SSH", 443: "HTTPS", 80: "HTTP", 3306: "MySQL"}
-    
-    found_ports = []
-    
-    print(f"Начинаю сканирование...")
-    
-    for port, service in critical_ports.items():
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(0.5)
-        if s.connect_ex((target, port)) == 0:
-            found_ports.append(f"<b>{port} ({service})</b>")
-        s.close()
 
-    if found_ports:
-        now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-        report = f"⚠️ <b>Security Alert!</b>\n\nTarget: {target}\nTime: {now}\n\n"
-        report += "Found open ports:\n" + "\n".join(found_ports)
-        
-        print("Нашел уязвимости! Отправляю в Telegram...")
-        send_telegram(report)
-        
-        # Логируем
-        with open("scan_report.log", "a") as f:
-            f.write(f"{now} - Found: {', '.join(found_ports)}\n")
+def scan_target(host: str, ports: list) -> list:
+    open_ports = []
+
+    logging.info(f"Starting scan on {host}")
+
+    for port in ports:
+        if scan_port(host, port):
+            logging.info(f"Port {port} is OPEN")
+            open_ports.append(port)
+        else:
+            logging.info(f"Port {port} is CLOSED")
+
+    return open_ports
+
+# ---------------- TELEGRAM ---------------- #
+
+def send_telegram_alert(message: str):
+    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
+        logging.warning("Telegram credentials not set")
+        return
+
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+
+    try:
+        response = requests.post(url, json={
+            "chat_id": TELEGRAM_CHAT_ID,
+            "text": message
+        })
+
+        if response.status_code != 200:
+            logging.error(f"Telegram API error: {response.text}")
+
+    except requests.RequestException as e:
+        logging.error(f"Failed to send Telegram alert: {e}")
+
+# ---------------- MAIN ---------------- #
+
+def main():
+    open_ports = scan_target(TARGET, PORTS)
+
+    if open_ports:
+        message = f"⚠️ Open ports detected on {TARGET}: {open_ports}"
+        send_telegram_alert(message)
     else:
-        print("Всё чисто, уведомление не требуется.")
+        logging.info("No open ports detected")
+
 
 if __name__ == "__main__":
-    check_security()
+    main()
