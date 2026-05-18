@@ -2,7 +2,7 @@ import os
 import socket
 import logging
 from datetime import datetime
-import requests  # Исправлено: requests вместо request
+import requests
 
 # --- LOGGING CONFIGURATION ---
 logging.basicConfig(
@@ -12,10 +12,10 @@ logging.basicConfig(
 
 # --- ENVIRONMENT VARIABLES ---
 TARGET = os.getenv("SCAN_TARGET", "127.0.0.1")
-PORTS = [22, 80, 443, 3306]  # Добавил MySQL, раз он был в прошлой версии
+PORTS = [22, 80, 443, 3306]
 
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "868180330") # Дефолтный ID, если нет в env
+CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "868180330")
 
 def send_telegram(message):
     if not TOKEN:
@@ -37,7 +37,6 @@ def check_security():
     found_ports = []
     logging.info(f"Starting security scan for target: {TARGET}")
 
-    # Словарь для красивого вывода сервисов
     service_map = {22: "SSH", 80: "HTTP", 443: "HTTPS", 3306: "MySQL"}
 
     for port in PORTS:
@@ -56,7 +55,7 @@ def check_security():
         logging.warning(f"Vulnerabilities found! Open ports: {', '.join(found_ports)}")
         send_telegram(report)
     else:
-        logging.info("Scan finished. All ports are secure, no anomalies detected.")
+        logging.info("Scan finished. All ports are secure.")
 
 if __name__ == "__main__":
     check_security()
